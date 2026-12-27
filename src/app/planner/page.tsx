@@ -2,13 +2,14 @@
 
 import { useId, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, Info } from 'lucide-react';
+import { LocationSearch } from '@/components/LocationSearch';
 import { Card, PageTitle, Row } from '@/components/PlannerUI';
 import { useBudget } from '@/lib/store';
-import { BSD_METHODS, calculatePlan, formatMoney, formatYears, NEVER, SPLITS, townOf } from '@/lib/planner';
-import { AREAS, FLAT_TYPES, RENOVATION_RANGES } from '@/lib/plannerData';
+import { BSD_METHODS, calculatePlan, formatMoney, formatYears, NEVER, SPLITS, townOf, type Plan } from '@/lib/planner';
+import { FLAT_TYPES, RENOVATION_RANGES } from '@/lib/plannerData';
 
 const FIELD =
-  'w-full py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-base font-semibold text-[#2D3748] outline-hidden focus:border-[#F46C6C]';
+  'w-full py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-base font-semibold text-[#2D3748] outline-hidden focus:border-[#F46C6C] disabled:opacity-50';
 const percent = (rate: number) => `${Number((rate * 100).toFixed(4))}%`;
 const oneDecimal = (n: number) => n.toFixed(1);
 
@@ -26,7 +27,7 @@ function Field({ label, hint, children }: { label: string; hint?: ReactNode; chi
 }
 
 function NumberField({
-  label, hint, value, onChange, unit, placeholder,
+  label, hint, value, onChange, unit, placeholder, disabled,
 }: {
   label: string;
   hint?: ReactNode;
@@ -34,6 +35,7 @@ function NumberField({
   onChange: (value: number | null) => void;
   unit?: '$' | '%';
   placeholder?: string;
+  disabled?: boolean;
 }) {
   const scale = unit === '%' ? 100 : 1;
   return (
@@ -49,6 +51,7 @@ function NumberField({
             max={unit === '%' ? 100 : undefined}
             step="any"
             placeholder={placeholder}
+            disabled={disabled}
             value={value === null ? '' : Number((value * scale).toFixed(4))}
             onChange={(e) => {
               const typed = e.target.valueAsNumber;
@@ -100,7 +103,53 @@ function Collapsible({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-const LOCATIONS = AREAS.map(([name]) => name);
+/** One share of take-home pay, editable as a percentage or as dollars per month. */
+function ShareFields({
+  name, share, takeHome, onChange,
+}: {
+  name: string;
+  share: number | null;
+  takeHome: number;
+  onChange: (share: number | null) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <NumberField label={`${name} (%)`} unit="%" value={share} onChange={onChange} />
+      <NumberField
+        label={`${name} per month`}
+        unit="$"
+        disabled={takeHome <= 0}
+        value={share === null || takeHome <= 0 ? null : Number((share * takeHome).toFixed(2))}
+        onChange={(dollars) => onChange(dollars === null ? null : Math.min(dollars / takeHome, 1))}
+      />
+    </div>
+  );
+}
+
+function Warning({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex gap-2 p-3 mt-2 rounded-2xl text-xs leading-relaxed bg-amber-50 text-amber-900">
+      <AlertTriangle className="w-4 h-4 shrink-0" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** Why the planner says to wait, and what applying today would cost in cash. */
+function CpfShortfallWarning({ plan }: { plan: Plan }) {
+  if (plan.cpfShortfallToday <= 0.5) return null;
+  return (
+    <Warning>
+      <strong>CPF shortfall of {formatMoney(plan.cpfShortfallToday)} if you apply today.</strong> Your OA would reach{' '}
+      {formatMoney(plan.oaByKeysToday)} by key collection, but your down payment is {formatMoney(plan.yourDownPayment)}. That is why
+      the planner suggests waiting {formatYears(plan.yearsToApply)}. To apply today, you would need to top up{' '}
+      {formatMoney(plan.cashTopUpToday)} in cash
+      {plan.cashAtApplicationToday > 0.5 && `, including ${formatMoney(plan.cashAtApplicationToday)} when you apply`}. That is on top of
+      the {formatMoney(plan.bigTicket)} for your proposal, wedding and renovation, against projected cash savings of{' '}
+      {formatMoney(plan.savingsByKeysToday)} by key collection.
+    </Warning>
+  );
+}
 
 export default function PlannerPage() {
   const { planner, updatePlanner: set } = useBudget();
@@ -110,6 +159,9 @@ export default function PlannerPage() {
   const isReady = inputs.age !== null && inputs.salary !== null;
   const isFundable = plan.yearsOfOa < NEVER && plan.yearsOfSavings < NEVER;
   const applyIn = plan.yearsToApply === 0 ? 'now' : `in ${formatYears(plan.yearsToApply)}`;
+  const allocated = (inputs.savingsShare ?? 0) + (inputs.spendingShare ?? 0) + (inputs.investmentShare ?? 0);
+  const unallocated = plan.takeHome * (1 - allocated);
+  const isFullyAllocated = Math.abs(1 - allocated) < 0.0001;
   const usesCustomShare = [inputs.downPaymentSplit, inputs.weddingSplit, inputs.renovationSplit].includes('Custom %');
 
   return (
@@ -159,22 +211,24 @@ export default function PlannerPage() {
               </span>
             </p>
 
+            <CpfShortfallWarning plan={plan} />
+
             {plan.applicationShortfall > 0.5 && (
-              <p className="flex gap-2 p-3 mt-2 rounded-2xl text-xs leading-relaxed bg-amber-50 text-amber-900">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>
-                  {formatMoney(plan.yourApplicationPayment)} is your share of the payment due when you apply, but your OA would
-                  hold only {formatMoney(plan.oaAtApplication)} by then. You would need {formatMoney(plan.applicationShortfall)} from
-                  elsewhere. This check is not in the original Excel.
-                </span>
-              </p>
+              <Warning>
+                <strong>
+                  Top up {formatMoney(plan.applicationShortfall)} in cash if you apply {applyIn}.
+                </strong>{' '}
+                {formatMoney(plan.yourApplicationPayment)} is your share of the payment due when you apply, but your OA would hold only{' '}
+                {formatMoney(plan.oaAtApplication)} by then.
+              </Warning>
             )}
 
             <dl className="divide-y divide-gray-100 mt-3">
               <Row label="Estimated BTO price" value={formatMoney(plan.price)} />
               <Row label="Your total down payment" value={formatMoney(plan.yourDownPayment)} />
+              <Row label="CPF shortfall if you apply today" value={formatMoney(plan.cpfShortfallToday)} />
               <Row label="Proposal, wedding and renovation covered?" value={plan.fullyCovered ? 'Yes' : 'No'} />
-              <Row label="Shortfall at key collection" value={formatMoney(plan.shortfall)} />
+              <Row label="Cash shortfall at key collection" value={formatMoney(plan.shortfall)} />
               <Row label="Extra delay to be fully ready" value={formatYears(plan.extraDelay)} />
               <Row strong label="Recommended age to apply" value={oneDecimal(plan.recommendedAge)} />
             </dl>
@@ -194,10 +248,34 @@ export default function PlannerPage() {
         </div>
       </Card>
 
+      <Card title="Take-home pay split">
+        <div className="space-y-4">
+          <p className="text-xs text-[#718096] leading-relaxed">
+            {inputs.salary === null
+              ? 'Enter your salary to split it in dollars.'
+              : `Your take-home pay is ${formatMoney(plan.takeHome)} per month.`}{' '}
+            The one-third rule is the starting point. Only savings pays for the proposal, wedding and renovation.
+          </p>
+          <ShareFields name="Savings" share={inputs.savingsShare} takeHome={plan.takeHome} onChange={(savingsShare) => set({ savingsShare })} />
+          <ShareFields name="Spending" share={inputs.spendingShare} takeHome={plan.takeHome} onChange={(spendingShare) => set({ spendingShare })} />
+          <ShareFields name="Investments" share={inputs.investmentShare} takeHome={plan.takeHome} onChange={(investmentShare) => set({ investmentShare })} />
+          {!isFullyAllocated && (
+            <Warning>
+              These add up to {percent(allocated)}, not 100%.
+              {plan.takeHome > 0 &&
+                (unallocated > 0
+                  ? ` ${formatMoney(unallocated)} per month is not allocated.`
+                  : ` That is ${formatMoney(-unallocated)} per month more than your take-home pay.`)}
+            </Warning>
+          )}
+        </div>
+      </Card>
+
       <Card title="Flat">
         <div className="space-y-4">
-          <SelectField label="Town, neighbourhood or MRT" value={inputs.location} options={LOCATIONS} onChange={(location) => set({ location })}
-            hint={town && `Priced as ${town.town} (${town.category}).`} />
+          <Field label="Town, neighbourhood or MRT" hint={town && `Priced as ${town.town} (${town.category}).`}>
+            {(id) => <LocationSearch id={id} value={inputs.location} onChange={(location) => set({ location })} className={FIELD} />}
+          </Field>
           <SelectField label="Flat type" value={inputs.flatType} options={FLAT_TYPES} onChange={(flatType) => set({ flatType })} />
           <NumberField label="BTO waiting time (years)" value={inputs.waitYears} onChange={(waitYears) => set({ waitYears })}
             hint="Application to key collection. Typically 3-4 years." />
@@ -221,8 +299,8 @@ export default function PlannerPage() {
                 </a>
               </>
             } />
-          <NumberField label="Wedding red-packet cashback" unit="%" value={inputs.weddingCashback} onChange={(weddingCashback) => set({ weddingCashback })}
-            hint="Share of the wedding cost recovered through angbao. 0% is conservative." />
+          <NumberField label="Wedding angbao received" unit="$" value={inputs.weddingAngbao} onChange={(weddingAngbao) => set({ weddingAngbao })}
+            hint="Total angbao, taken off the wedding cost before the split. $0 is conservative." />
           <SelectField label="Wedding cost split" value={inputs.weddingSplit} options={SPLITS} onChange={(weddingSplit) => set({ weddingSplit })} />
           <NumberField label="Renovation cost, before split" unit="$" value={inputs.renovationCost} onChange={(renovationCost) => set({ renovationCost })}
             hint={`Typical for a ${inputs.flatType}: ${RENOVATION_RANGES[inputs.flatType]}.`} />
@@ -247,8 +325,6 @@ export default function PlannerPage() {
             hint="Employee share for age 55 and below." />
           <NumberField label="CPF monthly salary ceiling" unit="$" value={inputs.cpfCeiling} onChange={(cpfCeiling) => set({ cpfCeiling })}
             hint="Ordinary Wage ceiling from 1 Jan 2026. Verify at cpf.gov.sg." />
-          <NumberField label="Savings share of take-home pay" unit="%" value={inputs.savingsShare} onChange={(savingsShare) => set({ savingsShare })}
-            hint="One-third rule: savings, spending and planning." />
           <dl>
             <Row label="OA allocation of salary (set by your age)" value={percent(plan.oaRate)} />
           </dl>
@@ -272,15 +348,15 @@ export default function PlannerPage() {
         </dl>
       </Collapsible>
 
-      <Collapsible title="Step 2: One-third rule and big-ticket items">
+      <Collapsible title="Step 2: Take-home split and big-ticket items">
         <dl className="divide-y divide-gray-100">
           <Row label="Employee CPF per month" value={formatMoney(plan.employeeCpf)} />
           <Row label="Take-home pay per month" value={formatMoney(plan.takeHome)} />
           <Row label="Savings per month" value={formatMoney(plan.monthlySavings)} />
           <Row label="Spending per month" value={formatMoney(plan.monthlySpending)} />
-          <Row label="Investments and insurance per month" value={formatMoney(plan.monthlySpending)} />
+          <Row label="Investments and insurance per month" value={formatMoney(plan.monthlyInvestment)} />
           <Row label="Proposal" value={formatMoney(plan.proposal)} />
-          <Row label="Wedding, your share after cashback" value={formatMoney(plan.wedding)} />
+          <Row label="Wedding, your share after angbao" value={formatMoney(plan.wedding)} />
           <Row label="Renovation, your share" value={formatMoney(plan.renovation)} />
           <Row strong label="Total big-ticket needed" value={formatMoney(plan.bigTicket)} />
           <Row label="Still to save, after current savings" value={formatMoney(plan.bigTicketToSave)} />
@@ -290,6 +366,18 @@ export default function PlannerPage() {
       </Collapsible>
 
       <Collapsible title="Step 3: Can you do both?">
+        <h3 className="text-xs font-bold text-[#2D3748]">CPF OA, if you apply today</h3>
+        <dl className="divide-y divide-gray-100">
+          <Row label="CPF OA by key collection" value={formatMoney(plan.oaByKeysToday)} />
+          <Row label="Your down payment" value={formatMoney(plan.yourDownPayment)} />
+          <Row strong label="CPF shortfall" value={formatMoney(plan.cpfShortfallToday)} />
+          <Row label="Cash top-up needed when you apply" value={formatMoney(plan.cashAtApplicationToday)} />
+          <Row label="Total cash top-up needed" value={formatMoney(plan.cashTopUpToday)} />
+          <Row label="Wait for CPF to cover it instead" value={formatYears(plan.yearsToApply)} />
+        </dl>
+        {isReady && isFundable && <CpfShortfallWarning plan={plan} />}
+
+        <h3 className="text-xs font-bold text-[#2D3748] mt-5">Cash, if you wait for CPF</h3>
         <dl className="divide-y divide-gray-100">
           <Row label="Years until key collection, if you apply at the earliest" value={plan.yearsToKeys.toFixed(2)} />
           <Row label="Cash savings by then" value={formatMoney(plan.savingsByKeys)} />

@@ -276,8 +276,8 @@ export const NOTES = [
   "Down payment follows your brief: 5% at application + 20% at key collection + BSD, all funded from CPF OA. The Planner does not model grants (e.g. CPF Housing Grant), the HDB loan, or monthly instalments after key collection.",
   "BSD default is the flat 3% from your brief. Switch to \"Tiered (IRAS)\" for the actual marginal schedule, which is lower on HDB-priced flats.",
   "OA income uses today's salary with no raises, no OA interest, and no CPF bonus months. Salary above the CPF ceiling is excluded from CPF.",
-  "One-third rule: take-home (salary less employee CPF) is split into savings / spending / planning. Only the savings third funds the proposal, wedding and renovation.",
-  "Wedding cashback reduces your wedding cost as a simple percentage; in reality angbao arrive on the day, so cash flow timing may differ.",
+  "One-third rule: take-home (salary less employee CPF) is split into savings / spending / planning, one third each unless you change it. Only the savings share funds the proposal, wedding and renovation.",
+  "Angbao is taken off the total wedding cost before the split; in reality angbao arrive on the day, so cash flow timing may differ.",
   "99 in a years cell means the goal cannot be funded (no income allocated).",
   "Check eligibility separately (age 21+ for couples, income ceiling, first-timer status) on the HDB website.",
 ];

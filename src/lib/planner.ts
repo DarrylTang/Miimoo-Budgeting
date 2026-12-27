@@ -16,7 +16,8 @@ export interface PlannerInputs {
   downPaymentSplit: (typeof SPLITS)[number];
   proposalCost: number | null;
   weddingCost: number | null;
-  weddingCashback: number | null;
+  /** Dollars received, before the split (the workbook used a percentage) */
+  weddingAngbao: number | null;
   weddingSplit: (typeof SPLITS)[number];
   renovationCost: number | null;
   renovationSplit: (typeof SPLITS)[number];
@@ -27,7 +28,10 @@ export interface PlannerInputs {
   bsdFlatRate: number | null;
   employeeCpfRate: number | null;
   cpfCeiling: number | null;
+  /** Shares of take-home pay. Only savings affects the results. */
   savingsShare: number | null;
+  spendingShare: number | null;
+  investmentShare: number | null;
 }
 
 export interface PlannerState {
@@ -48,7 +52,7 @@ export const DEFAULT_INPUTS: PlannerInputs = {
   downPaymentSplit: '50/50 with spouse',
   proposalCost: 20000,
   weddingCost: 0,
-  weddingCashback: 0,
+  weddingAngbao: 0,
   weddingSplit: '50/50 with spouse',
   renovationCost: 120000,
   renovationSplit: '50/50 with spouse',
@@ -60,6 +64,8 @@ export const DEFAULT_INPUTS: PlannerInputs = {
   employeeCpfRate: 0.2,
   cpfCeiling: 8000,
   savingsShare: 1 / 3,
+  spendingShare: 1 / 3,
+  investmentShare: 1 / 3,
 };
 
 export const EMPTY_PLANNER: PlannerState = { inputs: DEFAULT_INPUTS, updatedAt: 0 };
@@ -73,7 +79,8 @@ const CHOICES: Partial<Record<keyof PlannerInputs, readonly string[]>> = {
   bsdMethod: BSD_METHODS,
 };
 const FRACTIONS = new Set<string>([
-  'weddingCashback', 'customShare', 'applicationRate', 'keyCollectionRate', 'bsdFlatRate', 'employeeCpfRate', 'savingsShare',
+  'customShare', 'applicationRate', 'keyCollectionRate', 'bsdFlatRate', 'employeeCpfRate',
+  'savingsShare', 'spendingShare', 'investmentShare',
 ]);
 
 /** Accept only known fields with sane values; anything else (cloud, backup file, old version) falls back to the default. */
@@ -134,9 +141,10 @@ export function calculatePlan(inputs: PlannerInputs) {
   const employeeCpf = cpfSalary * n(inputs.employeeCpfRate);
   const takeHome = n(inputs.salary) - employeeCpf;
   const monthlySavings = takeHome * n(inputs.savingsShare);
-  const monthlySpending = (takeHome * (1 - n(inputs.savingsShare))) / 2;
+  const monthlySpending = takeHome * n(inputs.spendingShare);
+  const monthlyInvestment = takeHome * n(inputs.investmentShare);
   const proposal = n(inputs.proposalCost);
-  const wedding = n(inputs.weddingCost) * (1 - n(inputs.weddingCashback)) * share(inputs.weddingSplit);
+  const wedding = Math.max(0, n(inputs.weddingCost) - n(inputs.weddingAngbao)) * share(inputs.weddingSplit);
   const renovation = n(inputs.renovationCost) * share(inputs.renovationSplit);
   const bigTicket = proposal + wedding + renovation;
   const bigTicketToSave = Math.max(0, bigTicket - n(inputs.cashSavings));
@@ -151,20 +159,29 @@ export function calculatePlan(inputs: PlannerInputs) {
   const extraDelay = Math.max(0, yearsForBigTicket - yearsToApply);
   const yearsToFullyReady = Math.max(yearsToApply, yearsForBigTicket);
 
+  // Not in the workbook: applying today instead of waiting. The CPF shortfall is what yearsToApply waits out.
+  const oaByKeysToday = n(inputs.cpfBalance) + monthlyOa * 12 * wait;
+  const cpfShortfallToday = Math.max(0, yourDownPayment - oaByKeysToday);
+  const savingsByKeysToday = n(inputs.cashSavings) + monthlySavings * 12 * wait;
+
   // Not in the workbook: it only checks the OA covers everything by key collection,
   // but the first payment is due when you apply.
   const yourApplicationPayment = atApplication * yourShare;
   const oaAtApplication = n(inputs.cpfBalance) + monthlyOa * 12 * yearsToApply;
   const applicationShortfall = Math.max(0, yourApplicationPayment - oaAtApplication);
+  // Cash paid at application also reduces what the OA must cover later, so the two gaps overlap
+  const cashAtApplicationToday = Math.max(0, yourApplicationPayment - n(inputs.cpfBalance));
+  const cashTopUpToday = Math.max(cpfShortfallToday, cashAtApplicationToday);
 
   return {
     oaRate, price, atApplication, atKeyCollection, bsd, totalDownPayment, yourShare, yourDownPayment,
     downPaymentToFund, cpfSalary, monthlyOa, yearsOfOa, yearsToApply,
-    employeeCpf, takeHome, monthlySavings, monthlySpending, proposal, wedding, renovation, bigTicket,
+    employeeCpf, takeHome, monthlySavings, monthlySpending, monthlyInvestment, proposal, wedding, renovation, bigTicket,
     bigTicketToSave, yearsOfSavings, yearsForBigTicket,
     yearsToKeys, savingsByKeys, shortfall, fullyCovered, extraDelay, yearsToFullyReady,
     ageAtApplication: age + yearsToApply,
     recommendedAge: age + yearsToFullyReady,
+    oaByKeysToday, cpfShortfallToday, savingsByKeysToday, cashAtApplicationToday, cashTopUpToday,
     yourApplicationPayment, oaAtApplication, applicationShortfall,
   };
 }
