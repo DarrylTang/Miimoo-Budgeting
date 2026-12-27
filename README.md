@@ -55,4 +55,5 @@ NEXT_PUBLIC_CONVEX_URL=https://<your-project>.convex.cloud
 - **Credit Card Tracker**: Track multiple cards with EMV chip preview, cycle start days, cashback perk thresholds (Min Spend Requirement), and customizable monthly limits (supports typing `$0` for unlimited spending).
 - **Multi-Month Global Search**: Instant search across all months, categories, credit cards, accounts, amounts (including operators like `>100`), and dates.
 - **Built-in Keypad Calculator**: Quick calculations while entering transactions.
+- **Big Ticket Future Planner** (`/planner`): Works out when you can afford a BTO flat, proposal, wedding and renovation. Prices, areas and reference tables are read-only and live in `src/lib/plannerData.ts`; after editing them, run `node --experimental-strip-types scripts/check-planner.mjs` (its expected results use the original prices).
 - **Data Center**: 1-click JSON backup, CSV export, restore backup, plus 1-tap "Load Demo Data" and "Clear Slate" buttons.

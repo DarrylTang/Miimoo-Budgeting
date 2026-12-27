@@ -9,7 +9,7 @@
  *   Wholesale, not field-spread, so clearing a field (e.g. removing a card) sticks.
  * - Recurring rules always keep the furthest-advanced nextDate, since processing a
  *   rule advances nextDate without counting as an edit.
- * - monthlyBudget is a single object: newer updatedAt wins (tie -> base).
+ * - monthlyBudget and planner are single objects: newer updatedAt wins (tie -> base).
  * - Per-device prefs (isBalanceHidden, selectedAccountId) come from incoming.
  */
 
@@ -29,6 +29,10 @@ function mergeCollection(base: unknown, incoming: unknown, deleted: Set<string>)
   if (Array.isArray(base)) base.forEach(add);
   if (Array.isArray(incoming)) incoming.forEach(add);
   return Array.from(map.values());
+}
+
+function newerOf(base: Entity | undefined, incoming: Entity | undefined) {
+  return (incoming?.updatedAt ?? 0) > (base?.updatedAt ?? 0) ? incoming : (base ?? incoming);
 }
 
 export function mergeSnapshots(base: any, incoming: any): any {
@@ -75,10 +79,8 @@ export function mergeSnapshots(base: any, incoming: any): any {
     recurring,
     quickTags,
     userName: incoming.userName || base.userName || "Darryl",
-    monthlyBudget:
-      (incoming.monthlyBudget?.updatedAt ?? 0) > (base.monthlyBudget?.updatedAt ?? 0)
-        ? incoming.monthlyBudget
-        : (base.monthlyBudget ?? incoming.monthlyBudget),
+    monthlyBudget: newerOf(base.monthlyBudget, incoming.monthlyBudget),
+    planner: newerOf(base.planner, incoming.planner),
     isBalanceHidden:
       typeof incoming.isBalanceHidden === "boolean" ? incoming.isBalanceHidden : (base.isBalanceHidden ?? false),
     selectedAccountId: incoming.selectedAccountId || base.selectedAccountId || "acc-main",

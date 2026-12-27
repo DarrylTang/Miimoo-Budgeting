@@ -6,11 +6,15 @@ import { useBudget } from '@/lib/store';
 
 interface HeaderProps {
   onOpenDrawer: () => void;
-  isSearchOpen: boolean;
-  onToggleSearch: () => void;
+  isSearchOpen?: boolean;
+  onToggleSearch?: () => void;
+  /** Replaces the user name next to the avatar */
+  title?: string;
+  /** Replaces the search button */
+  action?: React.ReactNode;
 }
 
-export function Header({ onOpenDrawer, isSearchOpen, onToggleSearch }: HeaderProps) {
+export function Header({ onOpenDrawer, isSearchOpen, onToggleSearch, title, action }: HeaderProps) {
   const { userName } = useBudget();
 
   return (
@@ -40,12 +44,12 @@ export function Header({ onOpenDrawer, isSearchOpen, onToggleSearch }: HeaderPro
             <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-[#48BB78] rounded-full border-2 border-white" />
           </div>
           <span className="font-semibold text-sm text-[#2D3748] tracking-tight">
-            {userName}
+            {title ?? userName}
           </span>
         </div>
 
         {/* Right: Search Toggle */}
-        <button
+        {action ?? <button
           type="button"
           onClick={onToggleSearch}
           aria-label={isSearchOpen ? 'Close search' : 'Open search'}
@@ -58,7 +62,7 @@ export function Header({ onOpenDrawer, isSearchOpen, onToggleSearch }: HeaderPro
           ) : (
             <Search className="w-5 h-5 text-[#2D3748]" strokeWidth={2.2} />
           )}
-        </button>
+        </button>}
       </div>
 
       {/* Signature curved bottom wave transition */}

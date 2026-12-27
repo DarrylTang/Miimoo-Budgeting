@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   X,
   Edit2,
@@ -14,6 +15,7 @@ import {
   ChevronRight,
   ShieldCheck,
   Tag,
+  Home,
   Lock,
   Cloud,
   RefreshCw,
@@ -258,6 +260,24 @@ export function SidebarDrawer({
 
           {/* Navigation Links */}
           <div className="p-3 space-y-1">
+            {/* Big Ticket Future Planner */}
+            <Link
+              href="/planner"
+              onClick={onClose}
+              className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-gray-50 active:bg-gray-100 transition-colors text-left"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-full bg-[#FFF0F0] flex items-center justify-center text-[#F46C6C]">
+                  <Home className="w-4 h-4" />
+                </div>
+                <div>
+                  <span className="font-semibold text-sm text-[#2D3748] block">Big Ticket Future Planner</span>
+                  <span className="text-[11px] text-gray-400">BTO flat, wedding & renovation</span>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-gray-400" />
+            </Link>
+
             {/* Manage Accounts */}
             <button
               onClick={() => {

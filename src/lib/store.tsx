@@ -7,6 +7,7 @@ import { getConvexClient } from '@/lib/convexClient';
 import { api } from '../../convex/_generated/api';
 import { mergeSnapshots } from '../../convex/syncMerge';
 import { EMPTY_BUDGET, setBudgetFrom } from '@/lib/budget';
+import { DEFAULT_INPUTS, EMPTY_PLANNER, sanitizePlanner, type PlannerInputs, type PlannerState } from '@/lib/planner';
 
 /**
  * Returns current date formatted as YYYY-MM-DD in user's local timezone.
@@ -282,6 +283,7 @@ interface BudgetState {
   selectedAccountId: string; // 'all' or specific account id
   userName: string;
   monthlyBudget: MonthlyBudget;
+  planner: PlannerState;
   deletedIds?: string[];
 }
 
@@ -315,6 +317,7 @@ interface BudgetContextType extends BudgetState {
   setSelectedAccountId: (id: string) => void;
   setUserName: (name: string) => void;
   setBudget: (month: string, amount: number) => void;
+  updatePlanner: (changes: Partial<PlannerInputs>) => void;
   exportJSON: () => void;
   exportCSV: () => void;
   importJSON: (jsonData: string) => boolean;
@@ -335,6 +338,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [userName, setUserName] = useState('Darryl');
   const [monthlyBudget, setMonthlyBudget] = useState<MonthlyBudget>(EMPTY_BUDGET);
+  const [planner, setPlanner] = useState<PlannerState>(EMPTY_PLANNER);
   const [isBalanceHidden, setIsBalanceHidden] = useState(false);
   const [selectedAccountId, setSelectedAccountId] = useState('acc-main');
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
@@ -363,6 +367,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     selectedAccountId,
     userName,
     monthlyBudget,
+    planner,
     deletedIds,
   });
 
@@ -377,6 +382,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     selectedAccountId,
     userName,
     monthlyBudget,
+    planner,
     deletedIds,
   };
 
@@ -437,6 +443,8 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
         if (parsed.quickTags) setQuickTags(parsed.quickTags);
         if (parsed.userName) setUserName(parsed.userName);
         if (parsed.monthlyBudget?.amounts) setMonthlyBudget(parsed.monthlyBudget);
+        const storedPlanner = sanitizePlanner(parsed.planner);
+        if (storedPlanner) setPlanner(storedPlanner);
         if (typeof parsed.isBalanceHidden === 'boolean') setIsBalanceHidden(parsed.isBalanceHidden);
         if (parsed.selectedAccountId) setSelectedAccountId(parsed.selectedAccountId);
       }
@@ -480,13 +488,14 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
         selectedAccountId,
         userName,
         monthlyBudget,
+        planner,
         deletedIds,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(dataToSave));
     } catch (e) {
       console.error('Error saving budget data to localStorage:', e);
     }
-  }, [isLoaded, transactions, accounts, cards, categories, recurring, quickTags, isBalanceHidden, selectedAccountId, userName, monthlyBudget, deletedIds]);
+  }, [isLoaded, transactions, accounts, cards, categories, recurring, quickTags, isBalanceHidden, selectedAccountId, userName, monthlyBudget, planner, deletedIds]);
 
   const processDueRecurringRules = useCallback((currentDateOverride?: string, rulesOverride?: RecurringRule[]): { appliedCount: number; appliedTitles: string[] } => {
     const todayStr = currentDateOverride || getLocalDateString();
@@ -684,6 +693,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     setUserName('Darryl');
     setIsBalanceHidden(false);
     setSelectedAccountId('acc-main');
+    setPlanner({ inputs: DEFAULT_INPUTS, updatedAt: Date.now() });
     localStorage.removeItem(STORAGE_KEY);
   }, []);
 
@@ -889,6 +899,10 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     return accounts.map((a) => ({ ...a, balance: round2((a.openingBalance ?? 0) + (net[a.id] || 0)) }));
   }, [accounts, transactions]);
 
+  const updatePlanner = useCallback((changes: Partial<PlannerInputs>) => {
+    setPlanner((prev) => ({ inputs: { ...prev.inputs, ...changes }, updatedAt: Date.now() }));
+  }, []);
+
   const exportJSON = useCallback(() => {
     const dataToExport = {
       exportDate: new Date().toISOString(),
@@ -899,6 +913,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
       categories,
       recurring,
       quickTags,
+      planner,
     };
     const jsonStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(dataToExport, null, 2));
     const downloadAnchor = document.createElement('a');
@@ -908,7 +923,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
-  }, [userName, accountsWithBalance, cards, transactions, categories, recurring, quickTags]);
+  }, [userName, accountsWithBalance, cards, transactions, categories, recurring, quickTags, planner]);
 
   const exportCSV = useCallback(() => {
     const headers = ['ID', 'Date', 'Type', 'Amount', 'Category', 'Account', 'Card', 'Memo'];
@@ -951,6 +966,8 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
       if (Array.isArray(parsed.recurring)) setRecurring(stamp(parsed.recurring));
       if (Array.isArray(parsed.quickTags)) setQuickTags(parsed.quickTags);
       if (parsed.userName) setUserName(parsed.userName);
+      const backupPlanner = sanitizePlanner(parsed.planner);
+      if (backupPlanner) setPlanner({ ...backupPlanner, updatedAt: now });
       return true;
     } catch (e) {
       console.error('Failed to import JSON data:', e);
@@ -987,6 +1004,8 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     if (Array.isArray(data.quickTags)) setQuickTags(data.quickTags);
     if (typeof data.userName === 'string' && data.userName) setUserName(data.userName);
     if (data.monthlyBudget?.amounts) setMonthlyBudget(data.monthlyBudget);
+    const cloudPlanner = sanitizePlanner(data.planner);
+    if (cloudPlanner) setPlanner(cloudPlanner);
     if (typeof data.isBalanceHidden === 'boolean') setIsBalanceHidden(data.isBalanceHidden);
     if (typeof data.selectedAccountId === 'string' && data.selectedAccountId) setSelectedAccountId(data.selectedAccountId);
   }, [processDueRecurringRules]);
@@ -1126,7 +1145,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     if (!isUnlocked || !dirtyRef.current) return;
     const timer = setTimeout(() => syncWithCloudRef.current?.('push'), 2000);
     return () => clearTimeout(timer);
-  }, [isLoaded, isUnlocked, transactions, accounts, cards, categories, recurring, quickTags, userName, monthlyBudget, deletedIds]);
+  }, [isLoaded, isUnlocked, transactions, accounts, cards, categories, recurring, quickTags, userName, monthlyBudget, planner, deletedIds]);
 
   useEffect(() => {
     if (!isLoaded || !isUnlocked) return;
@@ -1159,6 +1178,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     selectedAccountId,
     userName,
     monthlyBudget,
+    planner,
     isUnlocked,
     unlockApp,
     lockApp,
@@ -1188,6 +1208,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     setSelectedAccountId,
     setUserName,
     setBudget,
+    updatePlanner,
     exportJSON,
     exportCSV,
     importJSON,
