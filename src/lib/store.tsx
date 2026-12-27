@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, createContext, useContext, useRef } from 'react';
 import { Transaction, Account, RecurringRule, CategoryItem, CreditCard, CardColorTheme, MonthlyBudget } from '@/types';
+import { ConvexError } from 'convex/values';
 import { getConvexClient } from '@/lib/convexClient';
 import { api } from '../../convex/_generated/api';
 import { mergeSnapshots } from '../../convex/syncMerge';
@@ -221,12 +222,19 @@ export const DEMO_TRANSACTIONS: Transaction[] = [
 
 export const INITIAL_TRANSACTIONS: Transaction[] = [];
 
-export const AUTH_TOKEN_KEY = 'miimoo_auth_session_v1';
-export const CUSTOM_PIN_KEY = 'miimoo_master_pin_v1';
+const AUTH_TOKEN_KEY = 'miimoo_auth_session_v2';
 export const LAST_SYNCED_KEY = 'miimoo_last_synced_at';
 export const DELETED_IDS_KEY = 'miimoo_deleted_ids_v1';
 
 const STORAGE_KEY = 'miimoo_budget_data_v1';
+
+function getSessionToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -279,10 +287,8 @@ interface BudgetState {
 
 interface BudgetContextType extends BudgetState {
   isUnlocked: boolean;
-  unlockApp: (pin: string) => Promise<boolean>;
+  unlockApp: (pin: string) => Promise<{ ok: boolean; message: string }>;
   lockApp: () => void;
-  setMasterPin: (newPin: string) => void;
-  hasCustomMasterPin: boolean;
   loadDemoData: () => void;
   resetToCleanState: () => void;
   addTransaction: (tx: Omit<Transaction, 'id' | 'createdAt'>) => void;
@@ -327,7 +333,6 @@ const BudgetContext = createContext<BudgetContextType | null>(null);
 export function BudgetProvider({ children }: { children: React.ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(false);
-  const [hasCustomMasterPin, setHasCustomMasterPin] = useState(false);
   const [userName, setUserName] = useState('Darryl');
   const [monthlyBudget, setMonthlyBudget] = useState<MonthlyBudget>(EMPTY_BUDGET);
   const [isBalanceHidden, setIsBalanceHidden] = useState(false);
@@ -397,14 +402,10 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
   // Check persistent auth session on mount
   useEffect(() => {
     try {
-      const auth = localStorage.getItem(AUTH_TOKEN_KEY);
-      if (auth === 'unlocked') {
-        setIsUnlocked(true);
-      }
-      const customPin = localStorage.getItem(CUSTOM_PIN_KEY);
-      if (customPin) {
-        setHasCustomMasterPin(true);
-      }
+      // Earlier versions kept the PIN itself on the device
+      localStorage.removeItem('miimoo_master_pin_v1');
+      localStorage.removeItem('miimoo_auth_session_v1');
+      if (getSessionToken()) setIsUnlocked(true);
       const storedLastSync = localStorage.getItem(LAST_SYNCED_KEY);
       if (storedLastSync) {
         const parsed = parseInt(storedLastSync, 10);
@@ -629,75 +630,36 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
 
   const syncWithCloudRef = useRef<((direction?: 'push' | 'pull' | 'both') => Promise<any>) | null>(null);
 
-  const getMasterPin = useCallback(() => {
-    try {
-      const custom = localStorage.getItem(CUSTOM_PIN_KEY);
-      if (custom && custom.trim()) return custom.trim();
-    } catch (e) {}
-    return (process.env.NEXT_PUBLIC_MASTER_PIN || '').trim();
-  }, []);
-
-  const unlockApp = useCallback(async (pin: string): Promise<boolean> => {
-    const trimmed = pin.trim();
-    if (!trimmed) return false;
-
-    // 1. Fast local verification: Check cached custom PIN or build-time env PIN
-    const requiredPin = getMasterPin();
-    if (requiredPin && trimmed === requiredPin) {
-      localStorage.setItem(AUTH_TOKEN_KEY, 'unlocked');
-      try {
-        document.cookie = 'miimoo_auth=unlocked; path=/; max-age=31536000; SameSite=Lax';
-      } catch (e) {}
-      setIsUnlocked(true);
-      return true;
-    }
-
-    // 2. Cloud verification fallback: Validate against Convex backend directly
-    // This allows fresh devices (like mobile phones) to authenticate seamlessly even before
-    // local storage is populated or if NEXT_PUBLIC_MASTER_PIN was not inlined at build time.
+  /** Verify the PIN on the server and register a random session token for this device. */
+  const unlockApp = useCallback(async (pin: string): Promise<{ ok: boolean; message: string }> => {
     const client = getConvexClient();
-    if (client) {
-      try {
-        const res = await client.query(api.sync.verifyMasterPin, { pin: trimmed });
-        if (res && res.valid) {
-          localStorage.setItem(CUSTOM_PIN_KEY, trimmed);
-          localStorage.setItem(AUTH_TOKEN_KEY, 'unlocked');
-          try {
-            document.cookie = 'miimoo_auth=unlocked; path=/; max-age=31536000; SameSite=Lax';
-          } catch (e) {}
-          setIsUnlocked(true);
-          setHasCustomMasterPin(true);
+    if (!client) return { ok: false, message: 'Cloud is not configured (NEXT_PUBLIC_CONVEX_URL).' };
+    // Convex queues mutations while offline, which would leave the lock screen waiting
+    if (!navigator.onLine) return { ok: false, message: 'Unlocking needs an internet connection.' };
 
-          // Immediately pull cloud data to populate the new device
-          if (syncWithCloudRef.current) {
-            syncWithCloudRef.current('pull');
-          }
-          return true;
-        }
-      } catch (e) {
-        console.warn('Convex remote PIN verification fallback failed:', e);
-      }
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+    const { status } = await client.mutation(api.sync.unlock, { pin, token });
+    if (status === 'OK') {
+      localStorage.setItem(AUTH_TOKEN_KEY, token);
+      setIsUnlocked(true);
+      return { ok: true, message: '' };
     }
-
-    return false;
-  }, [getMasterPin]);
+    return {
+      ok: false,
+      message:
+        status === 'LOCKED'
+          ? 'Too many wrong attempts. Try again in 15 minutes.'
+          : status === 'NOT_CONFIGURED'
+            ? 'Set a 6-digit MASTER_PIN in your Convex dashboard.'
+            : 'Incorrect Master Passcode.',
+    };
+  }, []);
 
   const lockApp = useCallback(() => {
+    const token = getSessionToken();
     localStorage.removeItem(AUTH_TOKEN_KEY);
-    try {
-      document.cookie = 'miimoo_auth=; path=/; max-age=0; SameSite=Lax';
-    } catch (e) {}
     setIsUnlocked(false);
-  }, []);
-
-  const setMasterPin = useCallback((newPin: string) => {
-    if (newPin.trim()) {
-      localStorage.setItem(CUSTOM_PIN_KEY, newPin.trim());
-      setHasCustomMasterPin(true);
-    } else {
-      localStorage.removeItem(CUSTOM_PIN_KEY);
-      setHasCustomMasterPin(false);
-    }
+    if (token) getConvexClient()?.mutation(api.sync.lock, { token }).catch(() => {});
   }, []);
 
   const loadDemoData = useCallback(() => {
@@ -1042,15 +1004,8 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
       return { success: false, message: isOffline ? 'Offline: Operating in local storage mode' : 'Convex client not configured' };
     }
 
-    const pin = getMasterPin();
-    if (!pin) {
-      setSyncStatus('error');
-      const err = 'Master PIN not configured. Configure NEXT_PUBLIC_MASTER_PIN in Vercel dashboard or customize in Settings.';
-      setSyncError(err);
-      setIsSyncing(false);
-      isSyncingRef.current = false;
-      return { success: false, message: err };
-    }
+    const token = getSessionToken();
+    if (!token) return { success: false, message: 'Unlock the app to sync' };
 
     if (isSyncingRef.current) {
       return { success: true, message: 'Sync already in progress' };
@@ -1063,7 +1018,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
 
     try {
       if (direction === 'pull') {
-        const res = await client.query(api.sync.pull, { pin });
+        const res = await client.query(api.sync.pull, { token });
         if (res && res.found && res.data) {
           applyMergedData(mergeSnapshots(JSON.parse(res.data), stateRef.current));
           const syncTime = res.lastSyncedAt || Date.now();
@@ -1079,7 +1034,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
       // direction === 'push' or 'both'
       const sentChangeCount = changeCountRef.current;
       const res = await client.mutation(api.sync.push, {
-        pin,
+        token,
         clientData: JSON.stringify(stateRef.current),
         clientTimestamp: Date.now(),
       });
@@ -1098,6 +1053,13 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
       setSyncStatus('synced');
       return { success: true, message: 'Synced with cloud successfully' };
     } catch (err: any) {
+      if (err instanceof ConvexError && err.data === 'UNAUTHORIZED') {
+        // Session was ended on the server: ask for the PIN again. Local data stays and syncs after unlocking.
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        setIsUnlocked(false);
+        setSyncStatus('idle');
+        return { success: false, message: 'Session ended. Unlock again to sync.' };
+      }
       console.error('Cloud sync error:', err);
       const msg = err?.message || 'Failed to sync with cloud';
       setSyncStatus('error');
@@ -1107,7 +1069,7 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
       setIsSyncing(false);
       isSyncingRef.current = false;
     }
-  }, [getMasterPin, applyMergedData]);
+  }, [applyMergedData]);
 
   syncWithCloudRef.current = syncWithCloud;
 
@@ -1200,8 +1162,6 @@ export function BudgetProvider({ children }: { children: React.ReactNode }) {
     isUnlocked,
     unlockApp,
     lockApp,
-    setMasterPin,
-    hasCustomMasterPin,
     loadDemoData,
     resetToCleanState,
     addTransaction,

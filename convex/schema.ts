@@ -10,5 +10,16 @@ export default defineSchema({
     version: v.number(),
     updatedBy: v.optional(v.string()),
   }).index("by_syncKey", ["syncKey"]),
+
+  // One row per unlocked device. Delete a row in the Convex dashboard to sign that device out.
+  sessions: defineTable({
+    token: v.string(),
+  }).index("by_token", ["token"]),
+
+  // Single row counting wrong PINs in the current window (see sync.unlock)
+  pinAttempts: defineTable({
+    windowStart: v.number(),
+    failures: v.number(),
+  }),
 });
 

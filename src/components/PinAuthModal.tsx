@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Lock, Delete, ShieldCheck, AlertCircle, Sparkles } from 'lucide-react';
 import { useBudget } from '@/lib/store';
 
+const PIN_LENGTH = 6;
+
 interface PinAuthModalProps {
   isOpen: boolean;
 }
@@ -17,18 +19,17 @@ export function PinAuthModal({ isOpen }: PinAuthModalProps) {
   const [isVerifying, setIsVerifying] = useState(false);
 
   const attemptUnlock = useCallback(async (candidatePin: string) => {
-    if (!candidatePin || candidatePin.length < 4 || isVerifying) return;
+    if (candidatePin.length !== PIN_LENGTH || isVerifying) return;
     setIsVerifying(true);
     setError(false);
     setErrorMessage('');
 
     try {
-      const success = await unlockApp(candidatePin);
-      if (!success) {
-        triggerError('Incorrect Master Passcode.');
-      }
-    } catch (e: any) {
-      triggerError(e?.message || 'Verification failed');
+      const result = await unlockApp(candidatePin);
+      if (!result.ok) triggerError(result.message);
+      else setPin('');
+    } catch {
+      triggerError('Verification failed. Please try again.');
     } finally {
       setIsVerifying(false);
     }
@@ -38,14 +39,12 @@ export function PinAuthModal({ isOpen }: PinAuthModalProps) {
     if (isVerifying) return;
     setError(false);
     setErrorMessage('');
-    if (pin.length < 8) {
+    if (pin.length < PIN_LENGTH) {
       const nextPin = pin + val;
       setPin(nextPin);
 
-      // Auto-attempt when candidate reaches standard lengths (4 or 6 digits)
-      if (nextPin.length === 4 || nextPin.length === 6) {
-        attemptUnlock(nextPin);
-      }
+      // Checked once, at full length: every wrong check counts towards the server's limit
+      if (nextPin.length === PIN_LENGTH) attemptUnlock(nextPin);
     }
   }, [pin, isVerifying, attemptUnlock]);
 
@@ -73,12 +72,6 @@ export function PinAuthModal({ isOpen }: PinAuthModalProps) {
     }, 600);
   };
 
-  const handleManualSubmit = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!pin || isVerifying) return;
-    attemptUnlock(pin);
-  };
-
   // Keyboard support for desktop/physical keyboards
   useEffect(() => {
     if (!isOpen) return;
@@ -88,8 +81,6 @@ export function PinAuthModal({ isOpen }: PinAuthModalProps) {
         handleKeyPress(e.key);
       } else if (e.key === 'Backspace') {
         handleDelete();
-      } else if (e.key === 'Enter') {
-        handleManualSubmit();
       } else if (e.key === 'Escape') {
         handleClear();
       }
@@ -136,7 +127,7 @@ export function PinAuthModal({ isOpen }: PinAuthModalProps) {
             isShaking ? 'animate-shake' : ''
           }`}
         >
-          {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => {
+          {Array.from({ length: PIN_LENGTH }).map((_, i) => {
             const isFilled = i < pin.length;
             return (
               <div
@@ -215,36 +206,14 @@ export function PinAuthModal({ isOpen }: PinAuthModalProps) {
           </button>
         </div>
 
-        {/* Prominent Mobile Unlock Button (visible when candidate pin >= 4) */}
-        {pin.length >= 4 && (
-          <button
-            type="button"
-            onClick={() => attemptUnlock(pin)}
-            disabled={isVerifying}
-            className="w-full mt-3 h-12 rounded-2xl bg-[#2C5E6E] hover:bg-[#234C59] active:scale-[0.98] text-white font-bold text-sm shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
-          >
-            {isVerifying ? (
-              <>
-                <Sparkles className="w-4 h-4 animate-spin text-amber-300" />
-                <span>Verifying Passcode...</span>
-              </>
-            ) : (
-              <>
-                <Lock className="w-4 h-4 text-amber-300" />
-                <span>Unlock Dashboard</span>
-              </>
-            )}
-          </button>
-        )}
-
         {/* Security Assurance Badge */}
         <div className="mt-5 text-center flex flex-col items-center justify-center text-[10px] text-gray-400 space-y-1">
           <div className="flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-[#10B981]" />
-            <span>Encrypted Perpetual Device Session</span>
+            <span>This device stays unlocked until you lock it</span>
           </div>
           <span className="text-[9px] text-gray-400/80">
-            Master Passcode is configured in Vercel&apos;s admin dashboard.
+            Master Passcode is configured in your Convex dashboard.
           </span>
         </div>
       </div>

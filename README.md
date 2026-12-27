@@ -8,9 +8,9 @@ A private, mobile-first responsive web budgeting application built with Next.js,
 
 This application is hardened for production hosting on Vercel:
 - **Master Passcode / PIN Gatekeeper**: All views and data are blocked behind a full-screen numeric PIN lock screen (`PinAuthModal`).
-- **Perpetual Trusted Session**: Once you enter your PIN, the device stores a long-lived session cookie/token so you don't have to re-enter your PIN on every visit.
-- **Manual Lock Anytime**: Tap **Lock App** inside the Sidebar Drawer to instantly re-lock the session.
-- **Customizable PIN**: Set `NEXT_PUBLIC_MASTER_PIN` in Vercel Environment Variables, or change your Master PIN anytime via the drawer settings (**Security & Master PIN**).
+- **Perpetual Trusted Session**: The 6-digit PIN is checked only on the Convex server (10 wrong attempts per 15 minutes). The device then keeps a random session token, never the PIN, and works offline until you lock it. Unlocking needs internet.
+- **Manual Lock Anytime**: Tap **Lock App** inside the Sidebar Drawer to instantly re-lock the session. To sign out a lost device, delete the rows of the `sessions` table in the Convex dashboard; every device then asks for the PIN again.
+- **Changing the PIN**: Update `MASTER_PIN` in the Convex dashboard (Settings -> Environment Variables). Never put it in a `NEXT_PUBLIC_` variable: those are shipped to every visitor's browser.
 - **Search Engine Blocking**: Includes `public/robots.txt` (`Disallow: /`) and `<meta name="robots" content="noindex, nofollow">` to prevent public search engines from indexing your financial records.
 - **HTTP Security Headers**: Strict `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy` configured in `next.config.ts`.
 
@@ -21,16 +21,15 @@ This application is hardened for production hosting on Vercel:
 ### 1. Local Development
 ```bash
 npm install
+npx convex dev                        # writes NEXT_PUBLIC_CONVEX_URL to .env.local
+npx convex env set MASTER_PIN 123456  # any 6 digits, dev only
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser. The default Master PIN is `1234`.
+Open [http://localhost:3000](http://localhost:3000) in your browser and unlock with the PIN you set.
 
 ### 2. Environment Variables (`.env.local`)
 ```env
-# Custom Master PIN for production access (default is 1234 if unset)
-NEXT_PUBLIC_MASTER_PIN=1234
-
 # Convex Deployment URL (configured automatically on Vercel)
 NEXT_PUBLIC_CONVEX_URL=https://<your-project>.convex.cloud
 ```
@@ -44,8 +43,8 @@ NEXT_PUBLIC_CONVEX_URL=https://<your-project>.convex.cloud
    - **Framework Preset**: Next.js
    - **Root Directory**: `./`
 3. Under **Environment Variables**, add:
-   - `NEXT_PUBLIC_MASTER_PIN`: Your desired 4–6 digit master PIN.
-   - `NEXT_PUBLIC_CONVEX_URL`: Your Convex deployment URL (if using Convex backend).
+   - `NEXT_PUBLIC_CONVEX_URL`: Your Convex deployment URL.
+   - In the **Convex** dashboard (not Vercel), add `MASTER_PIN`: your 6-digit PIN.
 4. Deploy! Vercel will automatically build and deploy the app. Future pushes to `main` trigger automated production builds.
 
 ---

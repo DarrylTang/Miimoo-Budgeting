@@ -1,35 +1,78 @@
-import { query, mutation } from "./_generated/server";
-import { v } from "convex/values";
+import { query, mutation, type QueryCtx } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
 import { mergeSnapshots } from "./syncMerge";
 
 const PRIMARY_SYNC_KEY = "miimoo_primary";
 
-/**
- * Validates the provided master PIN against environment variables.
- * Rejects with an error if no master PIN is configured or if the pin does not match.
- * NEVER hardcodes any fallback PIN.
- */
-export function verifyPin(pin: string): void {
-  const masterPin = process.env.NEXT_PUBLIC_MASTER_PIN || process.env.MASTER_PIN;
-  if (!masterPin) {
-    throw new Error(
-      "Master PIN is not configured on Convex. Please set NEXT_PUBLIC_MASTER_PIN or MASTER_PIN in your Convex Dashboard Settings -> Environment Variables."
-    );
-  }
-  if (!pin || pin.trim() !== masterPin.trim()) {
-    throw new Error("Unauthorized: Invalid Master PIN.");
-  }
+const MAX_PIN_FAILURES = 10;
+const PIN_WINDOW_MS = 15 * 60 * 1000;
+
+/** Rejects unless `token` belongs to a device that has unlocked with the PIN. */
+async function requireSession(ctx: QueryCtx, token: string): Promise<void> {
+  const session = await ctx.db
+    .query("sessions")
+    .withIndex("by_token", (q) => q.eq("token", token))
+    .first();
+  // ConvexError (not Error) so the code survives production error redaction
+  if (!session) throw new ConvexError("UNAUTHORIZED");
 }
+
+/**
+ * Check the PIN and register the device's own random 256-bit token as a session.
+ * Wrong PINs are counted across all callers, so return (never throw) on failure:
+ * throwing would roll the count back.
+ */
+export const unlock = mutation({
+  args: {
+    pin: v.string(),
+    token: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ status: "OK" | "INVALID_PIN" | "LOCKED" | "NOT_CONFIGURED" }> => {
+    const masterPin = process.env.MASTER_PIN?.trim();
+    if (!masterPin || !/^\d{6}$/.test(masterPin)) return { status: "NOT_CONFIGURED" };
+    if (!/^[0-9a-f]{64}$/.test(args.token)) return { status: "INVALID_PIN" };
+
+    const now = Date.now();
+    const attempts = await ctx.db.query("pinAttempts").first();
+    const inWindow = attempts !== null && now - attempts.windowStart < PIN_WINDOW_MS;
+    const failures = inWindow ? attempts.failures : 0;
+    if (failures >= MAX_PIN_FAILURES) return { status: "LOCKED" };
+
+    if (args.pin !== masterPin) {
+      const next = { windowStart: inWindow ? attempts.windowStart : now, failures: failures + 1 };
+      if (attempts) await ctx.db.patch(attempts._id, next);
+      else await ctx.db.insert("pinAttempts", next);
+      return { status: "INVALID_PIN" };
+    }
+
+    await ctx.db.insert("sessions", { token: args.token });
+    return { status: "OK" };
+  },
+});
+
+/** End this device's session. */
+export const lock = mutation({
+  args: {
+    token: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const session = await ctx.db
+      .query("sessions")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+    if (session) await ctx.db.delete(session._id);
+  },
+});
 
 /**
  * Pull cloud sync data snapshot.
  */
 export const pull = query({
   args: {
-    pin: v.string(),
+    token: v.string(),
   },
   handler: async (ctx, args) => {
-    verifyPin(args.pin);
+    await requireSession(ctx, args.token);
 
     const existing = await ctx.db
       .query("cloudSyncStore")
@@ -57,35 +100,16 @@ export const pull = query({
 });
 
 /**
- * Verify Master PIN against server environment variables.
- * Allows fresh devices (e.g. mobile phones) to authenticate cleanly
- * even before local storage or build-time env vars are set.
- */
-export const verifyMasterPin = query({
-  args: {
-    pin: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const masterPin = process.env.NEXT_PUBLIC_MASTER_PIN || process.env.MASTER_PIN;
-    if (!masterPin) {
-      return { valid: false, reason: "NOT_CONFIGURED" as const };
-    }
-    const isValid = !!args.pin && args.pin.trim() === masterPin.trim();
-    return { valid: isValid, reason: (isValid ? "OK" : "INVALID_PIN") as "OK" | "INVALID_PIN" };
-  },
-});
-
-/**
  * Push and merge client data into cloud sync store.
  */
 export const push = mutation({
   args: {
-    pin: v.string(),
+    token: v.string(),
     clientData: v.string(),
     clientTimestamp: v.number(),
   },
   handler: async (ctx, args) => {
-    verifyPin(args.pin);
+    await requireSession(ctx, args.token);
 
     let parsedClient: any;
     try {
