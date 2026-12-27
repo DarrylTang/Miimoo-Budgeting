@@ -47,6 +47,10 @@ NEXT_PUBLIC_CONVEX_URL=https://<your-project>.convex.cloud
    - In the **Convex** dashboard (not Vercel), add `MASTER_PIN`: your 6-digit PIN.
 4. Deploy! Vercel will automatically build and deploy the app. Future pushes to `main` trigger automated production builds.
 
+> **Convex deploys automatically.** Pushing to `main` triggers the Vercel build, and that build also deploys the functions and schema in `convex/` to production. Do not run `npx convex deploy` separately.
+>
+> Convex environment variables such as `MASTER_PIN` are not part of the deployment. Set them in the Convex dashboard **before** pushing code that needs them.
+
 ---
 
 ## 💼 Core Features
