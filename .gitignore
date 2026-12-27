@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# personal planner workbook (repo is public)
+BTO_Affordability_Planner*.xlsx
