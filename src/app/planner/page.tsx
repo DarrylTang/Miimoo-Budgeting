@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, Info } from 'lucide-react';
 import { LocationSearch } from '@/components/LocationSearch';
 import { Card, PageTitle, Row } from '@/components/PlannerUI';
@@ -292,11 +292,19 @@ export default function PlannerPage() {
           <NumberField label="Wedding cost, before split" unit="$" value={inputs.weddingCost} onChange={(weddingCost) => set({ weddingCost })}
             hint={
               <>
-                Mid-range hotel banquet of about 25 tables $60-85k, premium 5-star $110-180k, Malay wedding $30-60k, Indian wedding
-                $40-90k.{' '}
-                <a href="https://themoneybees.co/calculators/wedding-budget" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#2C5E6E]">
-                  Wedding budget calculator
-                </a>
+                Hotel (~25 tables) $60-85k, 5-star $110-180k, Malay $30-60k, Indian $40-90k. Refer:
+                {[
+                  ['SB banquets', 'https://singaporebrides.com/wedding-banquet-price-list/'],
+                  ['SB unique venues', 'https://singaporebrides.com/alternative-unique-wedding-venues-price-list/'],
+                  ['Vows.sg', 'https://www.vows.sg/guides/wedding-banquet-price-list-singapore-2026'],
+                  ['Bridely', 'https://www.bridely.sg/venues'],
+                  ['Budget calculator', 'https://themoneybees.co/calculators/wedding-budget'],
+                ].map(([label, url], i) => (
+                  <Fragment key={url}>
+                    {i ? ' · ' : ' '}
+                    <a href={url} target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#2C5E6E]">{label}</a>
+                  </Fragment>
+                ))}
               </>
             } />
           <NumberField label="Wedding angbao received" unit="$" value={inputs.weddingAngbao} onChange={(weddingAngbao) => set({ weddingAngbao })}
